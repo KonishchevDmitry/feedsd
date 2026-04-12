@@ -437,7 +437,7 @@ func getUserAgent(ctx context.Context) (_ string, retErr error) {
 
 	server := http.Server{ //nolint:gosec
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = io.WriteString(w, r.Header.Get("User-Agent"))
+			_, _ = io.WriteString(w, r.Header.Get("User-Agent")) //nolint:gosec
 		}),
 	}
 	defer func() {
