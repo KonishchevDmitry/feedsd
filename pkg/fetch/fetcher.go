@@ -34,6 +34,10 @@ func fetch[T any](
 		opt(&options)
 	}
 
+	if err := options.validate(); err != nil {
+		return zero, err
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
@@ -53,7 +57,7 @@ func fetch[T any](
 		ignoreCharset = true // Browser does all the decoding for us, but doesn't change HTML/XML charset attribute values
 		response, err = browserFetch(ctx, url, queryOptions...)
 	} else {
-		response, err = httpClientFetch(ctx, url)
+		response, err = httpClientFetch(ctx, url, options.emulateUserAgent)
 	}
 	fetchCtx.duration.Observe(time.Since(startTime).Seconds())
 	if err != nil {
@@ -87,14 +91,21 @@ type fetchResult struct {
 	Body        io.ReadCloser
 }
 
-func httpClientFetch(ctx context.Context, url *url.URL) (*fetchResult, error) {
+func httpClientFetch(ctx context.Context, url *url.URL, emulateUserAgent bool) (*fetchResult, error) {
 	client := http.Client{}
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Add("User-Agent", "github.com/KonishchevDmitry/feedsd")
+
+	userAgent := "github.com/KonishchevDmitry/feedsd"
+	if emulateUserAgent {
+		// Sites with anti-bot or anti-DDoS protection may have restrictions even for RSS feeds. Some of them reject
+		// unknown user agents.
+		userAgent = "curl/8.7.1"
+	}
+	request.Header.Add("User-Agent", userAgent)
 
 	response, err := client.Do(request) //nolint:bodyclose
 	if err != nil {
