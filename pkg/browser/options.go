@@ -9,7 +9,7 @@ import (
 )
 
 type options struct {
-	remote mo.Option[string]
+	remoteURL mo.Option[string]
 
 	headful        bool
 	persistentData mo.Option[string]
@@ -22,7 +22,7 @@ func getOptions(opts []Option) (options, error) {
 	}
 
 	local := o.headful || o.persistentData.IsPresent()
-	if local && o.remote.IsPresent() {
+	if local && o.remoteURL.IsPresent() {
 		return o, errors.New("mixed remote and local browser options")
 	}
 
@@ -37,7 +37,7 @@ func Remote(hostPort string) Option {
 			Scheme: "ws",
 			Host:   hostPort,
 		}
-		o.remote = mo.Some(url.String())
+		o.remoteURL = mo.Some(url.String())
 	}
 }
 

@@ -24,6 +24,7 @@ import (
 	logging "github.com/KonishchevDmitry/go-easy-logging"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 	"github.com/samber/mo"
 
 	"github.com/KonishchevDmitry/feedsd/internal/util"
@@ -68,8 +69,8 @@ func Configure(ctx context.Context, opts ...Option) (retCtx context.Context, _ f
 		cancelAllocator  func()
 	)
 
-	if remote, ok := options.remote.Get(); ok {
-		allocatorContext, cancelAllocator = chromedp.NewRemoteAllocator(ctx, remote)
+	if remoteURL, ok := options.remoteURL.Get(); ok {
+		allocatorContext, cancelAllocator = remote.NewAllocator(ctx, remoteURL)
 	} else {
 		allocatorContext, cancelAllocator, err = configureExecAllocator(ctx, options)
 		if err != nil {
@@ -87,16 +88,14 @@ func Configure(ctx context.Context, opts ...Option) (retCtx context.Context, _ f
 	browserCtx, cancelBrowser := chromedp.NewContext(allocatorContext, browserOptions...)
 	closers = append(closers, cancelBrowser)
 
-	var userAgent string
-	if err := chromedp.Run(browserCtx, chromedp.Evaluate(
-		"navigator.userAgent", &userAgent,
-	)); err != nil {
+	userAgent, err := chromedp.Run(browserCtx, chromedp.Evaluate[string]("navigator.userAgent"))
+	if err != nil {
 		return ctx, nil, err
 	}
 
 	requiredBrowserName := "Chrome"
 	if match := userAgentRe.FindStringSubmatch(userAgent); len(match) != 0 &&
-		match[2] == "Headless"+requiredBrowserName && options.remote.IsAbsent() {
+		match[2] == "Headless"+requiredBrowserName && options.remoteURL.IsAbsent() {
 		// User-Agent can be easily set via emulation.SetUserAgentOverride(), but it drops all Sec-Ch-Ua* headers and
 		// potentially some other fields which may trigger bot detection algorithms. So we use less convenient, but more
 		// safe approach by restarting the browser with the desired User-Agent.
@@ -119,7 +118,7 @@ func Configure(ctx context.Context, opts ...Option) (retCtx context.Context, _ f
 	}
 
 	// [ Start the browser ], connect to it and initialize the context
-	if err := chromedp.Run(browserCtx); err != nil {
+	if err := chromedp.Do(browserCtx); err != nil {
 		return ctx, nil, err
 	}
 	closers = append(closers, func() {
@@ -131,7 +130,7 @@ func Configure(ctx context.Context, opts ...Option) (retCtx context.Context, _ f
 	})
 
 	browserCtx = context.WithValue(browserCtx, contextKey{}, &configurationContext{
-		headful: options.remote.IsPresent() || options.headful,
+		headful: options.remoteURL.IsPresent() || options.headful,
 	})
 
 	if actualUserAgent, err := getUserAgent(browserCtx); err != nil {
@@ -168,7 +167,6 @@ func Get(ctx context.Context, url *url.URL, opts ...QueryOption) (*Response, err
 	ctx, cancel := chromedp.NewContext(ctx)
 	defer cancel()
 
-	var actions []chromedp.Action
 	// Please note: we shouldn't try too hard to emulate a real browser here: it has too many various exposed details
 	// which will be too hard to emulate properly.
 	//
@@ -183,7 +181,7 @@ func Get(ctx context.Context, url *url.URL, opts ...QueryOption) (*Response, err
 	// So it's better to use headful browser in VM instead of suffering with headless (especially with docker variant)
 	// if headless browser with basic tweaks doesn't serve our needs.
 	if !configurationContext.headful {
-		actions = append(actions, &emulation.SetDeviceMetricsOverrideParams{
+		if _, err := chromedp.Call(ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
 			Width:  viewportWidth,
 			Height: viewportHeight,
 
@@ -192,40 +190,45 @@ func Get(ctx context.Context, url *url.URL, opts ...QueryOption) (*Response, err
 
 			// Some sites use smaller images on non-high DPI displays, so report ourselves as high DPI
 			DeviceScaleFactor: 2,
-		})
+		}); err != nil {
+			return nil, err
+		}
 	}
 
-	actions = append(actions,
-		chromedp.Navigate(url.String()),
-		chromedp.WaitVisible("body", chromedp.ByQuery),
-	)
+	response, err := chromedp.Run(ctx, chromedp.NavigateResponse(url.String()))
+	if err != nil {
+		return nil, err
+	}
 
+	actions := []chromedp.Action[chromedp.Void]{chromedp.WaitVisible(chromedp.CSS("body"))}
 	if duration := options.sleep; duration != 0 {
 		actions = append(actions,
 			chromedp.Sleep(duration),
-			chromedp.WaitVisible("body", chromedp.ByQuery))
+			chromedp.WaitVisible(chromedp.CSS("body")))
+	}
+	if err := chromedp.Do(ctx, actions...); err != nil {
+		return nil, err
 	}
 
-	var body, html string
-	actions = append(actions,
-		// At this time this simple method of getting non-HTML body works good for us, but if there will be some problems
-		// in the future, we should try more complex method:
-		// https://github.com/chromedp/examples/blob/a363975bc138e67550290738cbf046ae10056c7c/download_image/main.go
-		chromedp.Evaluate("document.body.innerText", &body),
-		chromedp.OuterHTML("html", &html),
-	)
-
-	var screenshot []byte
-	if options.screenshot.IsSome() {
-		actions = append(actions, chromedp.FullScreenshot(&screenshot, 100))
+	// At this time this simple method of getting non-HTML body works good for us, but if there will be some problems
+	// in the future, we should try more complex method:
+	// https://github.com/chromedp/examples/blob/a363975bc138e67550290738cbf046ae10056c7c/download_image/main.go
+	body, err := chromedp.Run(ctx, chromedp.Evaluate[string]("document.body.innerText"))
+	if err != nil {
+		return nil, err
 	}
 
-	response, err := chromedp.RunResponse(ctx, actions...)
+	html, err := chromedp.Run(ctx, chromedp.OuterHTML(chromedp.CSS("html")))
 	if err != nil {
 		return nil, err
 	}
 
 	if path, ok := options.screenshot.Get(); ok {
+		screenshot, err := chromedp.Run(ctx, chromedp.FullScreenshot(100))
+		if err != nil {
+			return nil, err
+		}
+
 		if err = os.WriteFile(path, screenshot, 0600); err != nil {
 			return nil, err
 		}

@@ -280,13 +280,13 @@ func TestChromedpDefaults(t *testing.T) {
 		result  []string
 	}{{
 		name:   "empty",
-		result: []string{"--user-data-dir=...", "--remote-debugging-port=0", "about:blank"},
+		result: []string{"--user-data-dir=...", "--remote-debugging-pipe", "about:blank"},
 	}, {
 		name:    "provided-defaults",
 		options: chromedp.DefaultExecAllocatorOptions[:],
 		result: []string{
 			"--hide-scrollbars", "--disable-backgrounding-occluded-windows", "--disable-prompt-on-repost",
-			"--disable-features=site-per-process,Translate,BlinkGenPropertyTrees", "--disable-ipc-flooding-protection",
+			"--disable-features=Translate,BlinkGenPropertyTrees", "--disable-ipc-flooding-protection",
 			"--force-color-profile=srgb", "--no-first-run", "--disable-background-networking",
 			"--enable-features=NetworkService,NetworkServiceInProcess", "--disable-default-apps",
 			"--metrics-recording-only", "--safebrowsing-disable-auto-update", "--enable-automation",
@@ -294,7 +294,7 @@ func TestChromedpDefaults(t *testing.T) {
 			"--disable-extensions", "--disable-popup-blocking", "--disable-sync", "--password-store=basic",
 			"--mute-audio", "--disable-breakpad", "--disable-dev-shm-usage", "--disable-hang-monitor",
 			"--disable-renderer-backgrounding", "--no-default-browser-check", "--headless", "--user-data-dir=...",
-			"--remote-debugging-port=0", "about:blank",
+			"--remote-debugging-pipe", "about:blank",
 		},
 	}}
 
@@ -312,7 +312,7 @@ func TestChromedpDefaults(t *testing.T) {
 			ctx, cancelTarget := chromedp.NewContext(ctx)
 			defer cancelTarget()
 
-			require.Error(t, chromedp.Run(ctx))
+			require.Error(t, chromedp.Do(ctx))
 
 			for index, arg := range args {
 				prefix := "--user-data-dir="
