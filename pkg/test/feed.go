@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/samber/mo"
 	"github.com/stretchr/testify/require"
 
 	"github.com/KonishchevDmitry/feedsd/pkg/browser"
@@ -33,6 +34,9 @@ func Feed(t *testing.T, generator feed.Feed, opts ...Option) {
 	}
 
 	feed, err := generator.Get(ctx)
+	if errorHandler, ok := options.errorHandler.Get(); ok {
+		errorHandler(t, err)
+	}
 	require.NoError(t, err)
 
 	if !options.mayBeEmpty {
@@ -50,6 +54,7 @@ type options struct {
 	mayBeEmpty              bool
 	mayHaveEmptyDescription bool
 	needsBrowser            bool
+	errorHandler            mo.Option[func(t *testing.T, err error)]
 }
 
 type Option func(o *options)
@@ -69,5 +74,11 @@ func MayHaveEmptyDescription() Option {
 func NeedsBrowser() Option {
 	return func(o *options) {
 		o.needsBrowser = true
+	}
+}
+
+func ErrorHandler(handler func(t *testing.T, err error)) Option {
+	return func(o *options) {
+		o.errorHandler = mo.Some(handler)
 	}
 }
