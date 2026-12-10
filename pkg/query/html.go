@@ -12,11 +12,15 @@ import (
 )
 
 func HTMLOrError(selection *goquery.Selection) string {
-	html, err := goquery.OuterHtml(selection)
-	if err != nil {
-		html = fmt.Sprintf("[Failed to render the HTML: %s]", err)
+	var result strings.Builder
+
+	for _, node := range selection.Nodes {
+		if err := html.Render(&result, node); err != nil {
+			return fmt.Sprintf("[Failed to render the HTML: %s]", err)
+		}
 	}
-	return html
+
+	return result.String()
 }
 
 func Classes(selection *goquery.Selection) ([]string, error) {
@@ -39,11 +43,19 @@ func Classes(selection *goquery.Selection) ([]string, error) {
 	return classes, nil
 }
 
-func Description(selection *goquery.Selection, baseURL *url.URL) (string, error) {
-	selection = selection.Clone()
-	selection.Find("script").Remove()
+func Description(block *goquery.Selection, baseURL *url.URL) (string, error) {
+	if length := block.Length(); length == 0 {
+		return "", errors.New("got an empty selection instead of description block")
+	} else if length > 1 {
+		return "", fmt.Errorf(
+			"got a selection with multiple elements instead of description block:\n%s",
+			HTMLOrError(block))
+	}
 
-	if err := ForEach(selection.Find("a"), func(link *goquery.Selection) error {
+	block = block.Clone()
+	block.Find("script").Remove()
+
+	if err := ForEach(block.Find("a"), func(link *goquery.Selection) error {
 		if href, ok := link.Attr("href"); ok && href != "" {
 			if href, ok := rewriteHTMLURL(baseURL, href); ok {
 				link.SetAttr("href", href)
@@ -54,7 +66,7 @@ func Description(selection *goquery.Selection, baseURL *url.URL) (string, error)
 		return "", err
 	}
 
-	if err := ForEach(selection.Find("img"), func(image *goquery.Selection) error {
+	if err := ForEach(block.Find("img"), func(image *goquery.Selection) error {
 		if src, ok := image.Attr("src"); ok && src != "" {
 			if src, ok := rewriteHTMLURL(baseURL, src); ok {
 				image.SetAttr("src", src)
@@ -65,7 +77,7 @@ func Description(selection *goquery.Selection, baseURL *url.URL) (string, error)
 		return "", err
 	}
 
-	return selection.Html()
+	return block.Html()
 }
 
 // HTML may contain URL which can't be parsed, so just don't rewrite them. A real example of such URL on https://t-j.ru/fuel-fee-blizhniy-vostok/:
