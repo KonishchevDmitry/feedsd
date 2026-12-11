@@ -83,7 +83,7 @@ func Description(block *goquery.Selection, baseURL *url.URL) (string, error) {
 // HTML may contain URL which can't be parsed, so just don't rewrite them. A real example of such URL on https://t-j.ru/fuel-fee-blizhniy-vostok/:
 // "https://www.reuters.com/business/energy/iata-chief-says-jet-fuel-supply-could-take-months-recover-after-hormuz-reopening-2026-04-08/#:~:text=Fuel%2C%20typically%20airlines'%20second%2Dlargest%20cost%20after%20labour%2C%20accounts%20for%20about%2027%%20of%20operating%20expenses.%20Jet%20fuel%20prices%20have%20more%20than%20%E2%80%8Bdoubled%20since%20the%20conflict%20erupted%2C%20far%20outpacing%20a%20roughly%2050%%20rise%20in%20crude%20prices%20before%20the%20ceasefire."
 func rewriteHTMLURL(baseURL *url.URL, htmlURL string) (string, bool) {
-	rewrittenURL, err := url.Get(baseURL, htmlURL)
+	rewrittenURL, err := baseURL.Parse(htmlURL)
 	if err != nil {
 		return "", false
 	}
