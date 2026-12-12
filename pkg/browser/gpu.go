@@ -52,33 +52,64 @@ func checkGLRenderer(ctx context.Context, allowSoftwareRendering bool) error {
 		if err != nil {
 			return err
 		}
-		return fmt.Errorf("the browser has an unexpected GL renderer configuration: %s", dump)
+		return fmt.Errorf(
+			"the browser has an unexpected GL renderer configuration (allow software renderering = %v): %s",
+			allowSoftwareRendering, dump)
 	}
 
-	vendor, vendorOK := auxAttributes["glVendor"].(string)
-	renderer, rendererOK := auxAttributes["glRenderer"].(string)
-	if !vendorOK || !rendererOK {
+	// Please note that site actually can obtain these values through WebGL extension and determine that the browser is
+	// running without GPU acceleration (https://developer.mozilla.org/en-US/docs/Web/API/WEBGL_debug_renderer_info).
+	vendor, _ := auxAttributes["glVendor"].(string)
+	renderer, _ := auxAttributes["glRenderer"].(string)
+	if vendor == "" || renderer == "" {
 		return unexpectedConfiguration()
 	}
+	logging.L(ctx).Debugf("The browser uses the following GL renderer: %s.", renderer)
 
 	if !allowSoftwareRendering {
 		if !hardwareRendererRe.MatchString(vendor) {
 			return unexpectedConfiguration()
 		}
 
-		for _, feature := range []string{"video_decode", "video_encode", "webgpu"} {
+		for _, feature := range []string{
+			"2d_canvas", "gpu_compositing", "rasterization",
+			"video_decode", "video_encode",
+			"webgl", "webgpu",
+		} {
 			if featureStatus[feature] != "enabled" {
 				return unexpectedConfiguration()
 			}
 		}
 	}
 
-	for _, feature := range []string{"2d_canvas", "gpu_compositing", "rasterization", "webgl"} {
-		if featureStatus[feature] != "enabled" {
-			return unexpectedConfiguration()
+	if webGLStatus, err := chromedp.Run(ctx, chromedp.Evaluate[string](`(() => {
+		try {
+			const canvas = document.createElement("canvas");
+			canvas.width = canvas.height = 1;
+
+			const gl = canvas.getContext("webgl");
+			if (!gl) {
+				return "unable to create a WebGL context";
+			}
+
+			gl.clearColor(1, 0, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+
+			const pixel = new Uint8Array(4);
+			gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+			if (pixel[0] !== 255 || pixel[1] !== 0 || pixel[2] !== 0 || pixel[3] !== 255) {
+				return "unexpected pixel color: " + pixel.join(", ");
+			}
+
+			return "OK";
+		} catch (error) {
+			return "JavaScript error: " + error;
 		}
+	})()`)); err != nil {
+		return fmt.Errorf("failed to check WebGL rendering: %w", err)
+	} else if webGLStatus != "OK" {
+		return fmt.Errorf("the browser failed the WebGL rendering check: %s", webGLStatus)
 	}
 
-	logging.L(ctx).Debugf("The browser uses the following GL renderer: %s.", renderer)
 	return nil
 }

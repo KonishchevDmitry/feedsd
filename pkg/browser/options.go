@@ -11,9 +11,9 @@ import (
 type options struct {
 	remoteURL mo.Option[string]
 
-	headful           bool
-	persistentData    mo.Option[string]
-	softwareRendering bool
+	headful                bool
+	persistentData         mo.Option[string]
+	allowSoftwareRendering bool
 }
 
 func getOptions(opts []Option) (options, error) {
@@ -54,9 +54,9 @@ func PersistentData(daemonName string) Option {
 	}
 }
 
-func SoftwareRendering() Option {
+func AllowSoftwareRendering() Option {
 	return func(o *options) {
-		o.softwareRendering = true
+		o.allowSoftwareRendering = true
 	}
 }
 

@@ -137,6 +137,10 @@ func Configure(ctx context.Context, opts ...Option) (retCtx context.Context, _ f
 			actualUserAgent, userAgent)
 	}
 
+	if err := checkGLRenderer(browserCtx, options.allowSoftwareRendering); err != nil {
+		return ctx, nil, err
+	}
+
 	return browserCtx, stop, nil
 }
 
@@ -337,6 +341,13 @@ func configureExecAllocator(
 		chromedp.Flag("headless", !options.headful),
 		chromedp.Flag("start-maximized", options.headful),
 
+		// By default headless Chrome is running without GPU
+		chromedp.Flag("enable-gpu", true),
+		// SwiftShader is much slower then a real GPU and even unsafe to use on untrusted sites
+		// (https://chromestatus.com/feature/5166674414927872), but without it WebGL is not available which makes the
+		// browser to look like a less real.
+		chromedp.Flag("enable-unsafe-swiftshader", options.allowSoftwareRendering),
+
 		// https://developer.mozilla.org/en-US/docs/Web/API/Navigator/webdriver
 		chromedp.Flag("disable-blink-features", "AutomationControlled"),
 
@@ -351,8 +362,6 @@ func configureExecAllocator(
 	if util.IsContainer() {
 		allocatorOptions = append(allocatorOptions,
 			chromedp.Flag("no-sandbox", true),
-			chromedp.Flag("use-gl", "angle"),
-			chromedp.Flag("use-angle", "swiftshader"),
 		)
 	}
 	allocatorOptions = append(allocatorOptions, execOptions...)
