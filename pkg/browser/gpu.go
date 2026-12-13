@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"github.com/KonishchevDmitry/feedsd/internal/util"
 	logging "github.com/KonishchevDmitry/go-easy-logging"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/cdp/jsonv2"
@@ -71,11 +72,13 @@ func checkGLRenderer(ctx context.Context, allowSoftwareRendering bool) error {
 			return unexpectedConfiguration()
 		}
 
-		for _, feature := range []string{
-			"2d_canvas", "gpu_compositing", "rasterization",
-			"video_decode", "video_encode",
-			"webgl", "webgpu",
-		} {
+		expectedFeatures := []string{"2d_canvas", "gpu_compositing", "rasterization", "webgl", "webgpu"}
+		if !util.IsContainer() {
+			// https://github.com/chromedp/docker-headless-shell builds without VA-API support, so don't check them now
+			expectedFeatures = append(expectedFeatures, "video_decode", "video_encode")
+		}
+
+		for _, feature := range expectedFeatures {
 			if featureStatus[feature] != "enabled" {
 				return unexpectedConfiguration()
 			}
